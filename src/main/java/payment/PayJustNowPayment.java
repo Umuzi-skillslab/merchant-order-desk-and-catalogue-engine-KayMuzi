@@ -1,4 +1,3 @@
-
 package payment;
 
 public class PayJustNowPayment implements PaymentMethod {

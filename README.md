@@ -77,9 +77,9 @@ The demonstration uses the following configuration:
 |---|---|
 | Provider A supported banks | FNB, CAPITEC |
 | Provider B supported banks | ABSA, CAPITEC |
-| Provider A amount threshold | R5,000.00 |
-| Primary provider for lower amounts | PROVIDER_A |
-| Primary provider for higher amounts | PROVIDER_B |
+| Amount threshold | R5,000.00 |
+| Primary provider for amounts at or below R5,000 | PROVIDER_A |
+| Primary provider for amounts above R5,000 | PROVIDER_B |
 | Configured fallback provider | PROVIDER_A |
 
 The routing engine evaluates bank support and amount-based routing before applying the fallback rule when necessary.
@@ -114,30 +114,54 @@ This provides visibility into how the system reached a routing decision and supp
 
 ## Risk Assessment and Handling
 
-PayNest evaluates each transaction before making a payment-routing decision. The risk assessment considers transaction amount and transaction frequency within a five-minute time window.
+PayNest evaluates each transaction using amount-based and transaction-frequency indicators.
 
-Transactions are assigned a risk score based on the following indicators:
+The evaluator calculates separate risk scores for these indicators and combines them to determine the final risk classification.
 
-| Risk indicator | Condition | Risk score |
-|---|---|---:|
-| Medium transaction amount | Amount exceeds R5,000 | 1 |
-| High transaction amount | Amount exceeds R15,000 | 2 |
-| Medium transaction frequency | At least 3 transactions involving the same bank within 5 minutes, including the current transaction | 2 |
-| High transaction frequency | At least 5 transactions involving the same bank within 5 minutes, including the current transaction | 3 |
+### Amount-Based Risk Scoring
 
-The combined risk score determines the risk classification:
+| Transaction Amount | Risk Score |
+|---|---:|
+| R5,000.00 or below | 0 |
+| Above R5,000.00 up to R15,000.00 | 1 |
+| Above R15,000.00 | 2 |
 
-| Risk score | Risk level |
+### Transaction-Frequency Risk Scoring
+
+The evaluator examines previous transactions from the same bank within a five-minute window. The current transaction is included in the transaction count.
+
+| Transactions Within Five Minutes | Risk Score |
+|---|---:|
+| 1–2 transactions | 0 |
+| 3–4 transactions | 2 |
+| 5 or more transactions | 3 |
+
+Transactions from different banks are assessed separately.
+
+### Risk Classification
+
+The amount-based and frequency-based scores are added together to determine the final risk level.
+
+| Combined Risk Score | Risk Classification |
 |---|---|
 | 0–1 | LOW |
 | 2–3 | MEDIUM |
 | 4 or higher | HIGH |
+
+For example:
+
+- A transaction of R8,000.00 with no transaction history receives a score of 1 and is classified as LOW.
+- A transaction of R20,000.00 with no transaction history receives a score of 2 and is classified as MEDIUM.
+- Three transactions involving the same bank within five minutes receive a frequency score of 2 and are classified as MEDIUM if there are no additional risk points.
+- Five transactions involving the same bank within five minutes receive a frequency score of 3. Combined with a R20,000.00 transaction, the total score is 5 and the classification is HIGH.
 
 The risk classification is included in the routing decision and recorded by the routing audit logger.
 
 **Risk-handling approach:** In the current implementation, LOW, MEDIUM and HIGH risk levels are recorded for monitoring and traceability. The risk classification does not independently block payment execution.
 
 The frequency assessment currently uses the bank identifier as its grouping criterion because the transaction model does not include a customer or account identifier. This is a limitation of the demonstration model.
+
+**Design consideration:** This is a simplified demonstration of risk-based payment routing. A production implementation would require more comprehensive fraud indicators, customer-level transaction history, configurable thresholds and additional security controls.
 
 ---
 
@@ -146,375 +170,4 @@ The frequency assessment currently uses the bank identifier as its grouping crit
 | Technology | Purpose |
 |---|---|
 | Java 21 | Application development |
-| Apache Maven | Project management and build automation |
-| JUnit Jupiter 5.13.4 | Unit testing |
-| Maven Exec Plugin 3.3.0 | Running the Java application |
-| Visual Studio Code / IntelliJ IDEA | Development environments |
-
----
-
-## Requirements and Prerequisites
-
-Before running the application, ensure that you have:
-
-- Java Development Kit (JDK) 21 or later.
-- Apache Maven.
-- Visual Studio Code or IntelliJ IDEA.
-- Extension Pack for Java in Visual Studio Code (recommended).
-
-Verify your Java installation:
-
-```bash
-java -version
-```
-
-Verify your Maven installation:
-
-```bash
-mvn -version
-```
-
----
-
-## Getting Started
-
-### 1. Clone the Repository
-
-Open a terminal and navigate to the directory where you want to store the project.
-
-Clone the GitHub repository:
-
-```bash
-git clone https://github.com/Umuzi-skillslab/merchant-order-desk-and-catalogue-engine-KayMuzi.git
-```
-
-Navigate into the project directory:
-
-```bash
-cd merchant-order-desk-and-catalogue-engine-KayMuzi
-```
-
-### 2. Open the Project
-
-Open the project folder in Visual Studio Code or your preferred IDE.
-
-Ensure that you open the main project directory containing the `pom.xml` file.
-
-### 3. Compile the Application
-
-Run:
-
-```bash
-mvn compile
-```
-
-This compiles the Java source files and checks for compilation errors.
-
-### 4. Run the Application
-
-Execute:
-
-```bash
-mvn exec:java
-```
-
-The configured main class is:
-
-```java
-app.Paynest
-```
-
-The application demonstrates two separate workflows:
-
-1. Merchant checkout, payment processing and receipt generation.
-2. Payment routing, provider selection, fallback handling and execution results.
-
-### 5. Run the Unit Tests
-
-Execute:
-
-```bash
-mvn clean test
-```
-
-Maven runs the project's JUnit tests and reports the results in the terminal.
-
----
-
-## Unified Checkout Implementation
-
-### PaymentMethod Interface
-
-A common `PaymentMethod` interface defines the contract that all payment implementations must follow.
-
-```java
-public interface PaymentMethod {
-
-    boolean processPayment(double amount);
-
-    String getPaymentType();
-}
-```
-
-Every payment implementation provides these methods:
-
-- `processPayment(double amount)` handles payment processing and returns a success or failure result.
-- `getPaymentType()` returns the payment method's identifying label.
-
-### Payment Processing
-
-The `PaymentProcessor` accepts the `PaymentMethod` interface rather than depending on a specific payment implementation.
-
-This allows the same checkout process to work with different payment methods.
-
-### Checkout Demonstration
-
-The application demonstrates polymorphism through the following implementation in `Paynest.java`:
-
-```java
-PaymentMethod paymentMethod = new CardPayment();
-
-boolean paymentSuccessful = order.checkout(paymentMethod);
-```
-
-The selected payment method can be changed without changing the checkout call.
-
-For example:
-
-```java
-PaymentMethod paymentMethod = new EftPayment();
-```
-
-Or:
-
-```java
-PaymentMethod paymentMethod = new WalletPayment();
-```
-
-The checkout call remains unchanged:
-
-```java
-order.checkout(paymentMethod);
-```
-
-This demonstrates how different payment implementations can be used through a single interface.
-
-### Receipt Formatting
-
-The `ReceiptFormatter` class is located in the shared `helpers` package.
-
-It is responsible for displaying the customer receipt after a successful checkout.
-
-The receipt includes:
-
-- Order number.
-- Customer details.
-- Purchased items and quantities.
-- Individual item subtotals.
-- Order total.
-- Payment method.
-- Payment status.
-
-Receipt formatting is kept separate from payment processing and order management. This makes the receipt presentation easier to maintain without placing additional formatting responsibilities inside the `Order` or `PaymentProcessor` classes.
-
----
-
-## Why Interfaces and Polymorphism Were Used
-
-Interfaces were used to create a flexible and maintainable payment processing system.
-
-Instead of implementing separate checkout logic for card, EFT, wallet and other payment methods, the application uses a common `PaymentMethod` interface.
-
-This provides several benefits:
-
-- **Abstraction:** The checkout process depends on a common payment contract rather than individual payment classes.
-- **Polymorphism:** Different payment methods can be processed using the same checkout functionality.
-- **Extensibility:** New payment methods can be introduced without modifying the existing order calculation logic.
-- **Maintainability:** Payment-specific behaviour is handled within individual payment classes.
-- **Reduced code duplication:** The application uses one unified checkout process instead of separate payment flows.
-
----
-
-## Design Decision: Monetary Values
-
-For this project, `double` was chosen to represent monetary values and perform order total calculations, keeping the implementation straightforward for the scope of the coursework.
-
-For production financial applications, `BigDecimal` would generally be preferred because it provides more precise decimal arithmetic and greater control over monetary calculations.
-
-The payment-routing demonstration uses `BigDecimal` for transaction amounts.
-
----
-
-## Expected Application Output
-
-The current merchant checkout demonstration uses Card payment and generates a receipt after successful payment.
-
-The order contains:
-
-| Product | Quantity | Unit price | Subtotal |
-|---|---:|---:|---:|
-| Laptop | 1 | R12,000.00 | R12,000.00 |
-| Wireless Keyboard | 2 | R500.00 | R1,000.00 |
-| **Total** | | | **R13,000.00** |
-
-The expected receipt output includes:
-
-```text
-======================================
-             PAYNEST RECEIPT
-======================================
-Order Number: 1001
-Customer: Kayleigh Pepper
-Email: kayleigh@gmail.com
---------------------------------------
-ITEMS
-Laptop x 1 - R12000.00
-Wireless Keyboard x 2 - R1000.00
---------------------------------------
-TOTAL: R13000.00
-Payment Method: CARD
-Payment Status: SUCCESSFUL
-======================================
-       Thank you for shopping!
-======================================
-```
-
-The routing demonstration then displays the routing audit and payment execution result for each of its three scenarios.
-
----
-
-## Testing
-
-The application includes unit tests written using JUnit 5.
-
-### Domain Tests
-
-The following tests cover the order domain:
-
-- `OrderTest`
-- `OrderItemTest`
-- `OrderItemValidationTest`
-
-These tests verify order creation, calculations, order item functionality and validation.
-
-### Payment Tests
-
-The following tests cover payment processing and checkout:
-
-- `PaymentMethodTest`
-- `CheckoutAmountTest`
-- `OrderCheckoutTest`
-- `AdditionalPaymentMethodsTest`
-- `WalletPaymentTest`
-
-These tests verify:
-
-- Payment method functionality.
-- Payment processing.
-- Correct payment amounts during checkout.
-- Checkout integration.
-- Polymorphic payment behaviour.
-- Rejection of invalid payment amounts.
-- Wallet balance validation and insufficient-funds handling.
-- Checkout failure when a payment method is missing or payment is declined.
-
-### Running the Tests
-
-Execute:
-
-```bash
-mvn clean test
-```
-
-The Maven Surefire reports are generated under:
-
-```text
-target/surefire-reports/
-```
-
-The final test count and results should be updated in this README after the final test run.
-
----
-
-## Project Structure
-
-The project follows a standard Maven directory structure.
-
-```text
-src/main/java/
-├── app/
-│   └── Paynest.java
-├── config/
-│   └── RoutingConfig.java
-├── domain/
-│   ├── Customer.java
-│   ├── Order.java
-│   ├── OrderItem.java
-│   ├── Product.java
-│   └── Transaction.java
-├── execution/
-│   ├── PaymentExecutionResult.java
-│   └── PaymentExecutionService.java
-├── helpers/
-│   └── ReceiptFormatter.java
-├── payment/
-│   ├── PaymentMethod.java
-│   ├── PaymentProcessor.java
-│   ├── CardPayment.java
-│   ├── EftPayment.java
-│   ├── WalletPayment.java
-│   ├── PayFlexPayment.java
-│   └── PayJustNowPayment.java
-├── providers/
-│   ├── PaymentProvider.java
-│   ├── BasePaymentProvider.java
-│   ├── ProviderA.java
-│   └── ProviderB.java
-├── risk/
-│   ├── RiskEvaluator.java
-│   ├── RiskLevel.java
-│   └── BasicRiskEvaluator.java
-├── routing/
-│   ├── RoutingEngine.java
-│   ├── DefaultRoutingEngine.java
-│   ├── RouteDecision.java
-│   ├── DecisionLogger.java
-│   └── RoutingTestFixtures.java
-├── rules/
-│   ├── RoutingRule.java
-│   ├── AbstractRoutingRule.java
-│   ├── BankSupportRule.java
-│   ├── AmountRoutingRule.java
-│   └── FallbackRule.java
-└── service/
-    └── OrderService.java
-```
-
----
-
-## Maven Configuration
-
-The project uses Maven for dependency management, compilation and test execution.
-
-The `pom.xml` file defines:
-
-- Project group ID: `Kayleigh`
-- Artifact ID: `merchant-order-desk`
-- Project version: `1.0-SNAPSHOT`
-- Java compiler release: `21`
-- JUnit Jupiter version: `5.13.4`
-- Maven Exec Plugin version: `3.3.0`
-- Main application class: `app.Paynest`
-- Maven Surefire Plugin version: `3.5.2`
-
----
-
-## Conclusion
-
-The Merchant Order Desk and Catalogue Engine demonstrates the application of object-oriented programming principles in a practical Java commerce application.
-
-Capstone 1 established the core order management functionality, while Capstone 3 extended the application with unified checkout across multiple payment methods.
-
-The project also demonstrates configurable payment routing, provider selection, fallback handling, risk classification and routing audit information.
-
-By applying interfaces, polymorphism and separation of responsibilities, PayNest provides a flexible structure that can be extended with additional payment methods and routing capabilities.
+| Apache Maven | Project management and
