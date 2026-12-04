@@ -1,5 +1,6 @@
 package routing;
 
+import config.RoutingConfig;
 import domain.Transaction;
 import providers.PaymentProvider;
 import risk.BasicRiskEvaluator;
@@ -20,15 +21,16 @@ public class DefaultRoutingEngine implements RoutingEngine {
     private final RiskEvaluator riskEvaluator;
     private final DecisionLogger decisionLogger;
 
-    // Constructor using default risk evaluator and decision logger.
+    // Constructor using the shared routing configuration.
     public DefaultRoutingEngine(
             List<RoutingRule> rules,
-            List<PaymentProvider> providers) {
+            List<PaymentProvider> providers,
+            RoutingConfig config) {
 
         this(
                 rules,
                 providers,
-                new BasicRiskEvaluator(),
+                new BasicRiskEvaluator(config),
                 new DecisionLogger()
         );
     }

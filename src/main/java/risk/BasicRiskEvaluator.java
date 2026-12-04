@@ -1,5 +1,6 @@
 package risk;
 
+import config.RoutingConfig;
 import domain.Transaction;
 
 import java.math.BigDecimal;
@@ -9,26 +10,17 @@ import java.util.List;
 
 public class BasicRiskEvaluator implements RiskEvaluator {
 
-    private static final BigDecimal MEDIUM_AMOUNT_THRESHOLD =
-            new BigDecimal("5000.00");
+    private final RoutingConfig config;
 
-    private static final BigDecimal HIGH_AMOUNT_THRESHOLD =
-            new BigDecimal("15000.00");
+    public BasicRiskEvaluator(RoutingConfig config) {
 
-    private static final int MEDIUM_AMOUNT_SCORE = 1;
-    private static final int HIGH_AMOUNT_SCORE = 2;
+        if (config == null) {
+            throw new IllegalArgumentException(
+                    "Routing configuration cannot be null");
+        }
 
-    private static final int MEDIUM_FREQUENCY_SCORE = 2;
-    private static final int HIGH_FREQUENCY_SCORE = 3;
-
-    private static final int MEDIUM_FREQUENCY_COUNT = 3;
-    private static final int HIGH_FREQUENCY_COUNT = 5;
-
-    private static final int MEDIUM_RISK_THRESHOLD = 2;
-    private static final int HIGH_RISK_THRESHOLD = 4;
-
-    private static final Duration FREQUENCY_WINDOW =
-            Duration.ofMinutes(5);
+        this.config = config;
+    }
 
     @Override
     public RiskLevel evaluate(Transaction transaction) {
@@ -53,11 +45,11 @@ public class BasicRiskEvaluator implements RiskEvaluator {
         int riskScore = calculateAmountRisk(transaction)
                 + calculateFrequencyRisk(transaction, history);
 
-        if (riskScore >= HIGH_RISK_THRESHOLD) {
+        if (riskScore >= config.getHighRiskThreshold()) {
             return RiskLevel.HIGH;
         }
 
-        if (riskScore >= MEDIUM_RISK_THRESHOLD) {
+        if (riskScore >= config.getMediumRiskThreshold()) {
             return RiskLevel.MEDIUM;
         }
 
@@ -68,12 +60,12 @@ public class BasicRiskEvaluator implements RiskEvaluator {
 
         BigDecimal amount = transaction.getAmount();
 
-        if (amount.compareTo(HIGH_AMOUNT_THRESHOLD) > 0) {
-            return HIGH_AMOUNT_SCORE;
+        if (amount.compareTo(config.getHighAmountThreshold()) > 0) {
+            return config.getHighAmountScore();
         }
 
-        if (amount.compareTo(MEDIUM_AMOUNT_THRESHOLD) > 0) {
-            return MEDIUM_AMOUNT_SCORE;
+        if (amount.compareTo(config.getMediumAmountThreshold()) > 0) {
+            return config.getMediumAmountScore();
         }
 
         return 0;
@@ -95,19 +87,20 @@ public class BasicRiskEvaluator implements RiskEvaluator {
                             previous.getTimestamp(), currentTime);
 
                     return !difference.isNegative()
-                            && difference.compareTo(FREQUENCY_WINDOW) <= 0;
+                            && difference.compareTo(
+                            config.getFrequencyWindow()) <= 0;
                 })
                 .count();
 
         // Include the current transaction in the count.
         long totalTransactions = recentTransactions + 1;
 
-        if (totalTransactions >= HIGH_FREQUENCY_COUNT) {
-            return HIGH_FREQUENCY_SCORE;
+        if (totalTransactions >= config.getHighFrequencyCount()) {
+            return config.getHighFrequencyScore();
         }
 
-        if (totalTransactions >= MEDIUM_FREQUENCY_COUNT) {
-            return MEDIUM_FREQUENCY_SCORE;
+        if (totalTransactions >= config.getMediumFrequencyCount()) {
+            return config.getMediumFrequencyScore();
         }
 
         return 0;

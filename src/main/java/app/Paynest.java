@@ -33,6 +33,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.time.Duration;
 
 public class Paynest {
 
@@ -87,14 +88,33 @@ public class Paynest {
         // STEP 1: Configure the routing policy.
 
         RoutingConfig config = new RoutingConfig(
+                // Existing routing configuration
                 new BigDecimal("5000.00"),
                 Set.of("FNB", "CAPITEC"),
                 Set.of("ABSA", "CAPITEC"),
                 "PROVIDER_A",
                 "PROVIDER_B",
-                "PROVIDER_A"
-        );
+                "PROVIDER_A",
 
+                // Risk amount thresholds
+                new BigDecimal("5000.00"),
+                new BigDecimal("15000.00"),
+
+                // Risk scoring values
+                1,
+                2,
+                2,
+                3,
+
+                // Transaction frequency thresholds
+                3,
+                5,
+                Duration.ofMinutes(5),
+
+                // Overall risk classification thresholds
+                2,
+                4
+        );
         // STEP 2: Create payment providers.
 
         ProviderA providerA = new ProviderA();
@@ -114,7 +134,7 @@ public class Paynest {
         // STEP 4: Create the routing engine and execution service.
 
         DefaultRoutingEngine routingEngine =
-                new DefaultRoutingEngine(rules, providers);
+                new DefaultRoutingEngine(rules, providers, config);
 
         PaymentExecutionService executionService =
                 new PaymentExecutionService();

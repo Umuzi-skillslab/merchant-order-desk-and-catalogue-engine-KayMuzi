@@ -3,6 +3,7 @@ package risk;
 import domain.Transaction;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import routing.RoutingTestFixtures;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -16,8 +17,11 @@ class BasicRiskEvaluatorTest {
 
     @BeforeEach
     void setUp() {
-        evaluator = new BasicRiskEvaluator();
+        evaluator = new BasicRiskEvaluator(
+                RoutingTestFixtures.createConfig()
+        );
     }
+
 
     @Test
     void lowAmountWithNoHistoryReturnsLowRisk() {

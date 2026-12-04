@@ -45,7 +45,7 @@ class DefaultRoutingEngineTest {
                 providerB
         );
 
-        engine = new DefaultRoutingEngine(rules, providers);
+        engine = new DefaultRoutingEngine(rules, providers, config);
     }
 
     @Test
