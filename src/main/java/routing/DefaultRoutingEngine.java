@@ -1,3 +1,4 @@
+
 package routing;
 
 import config.RoutingConfig;
@@ -51,19 +52,36 @@ public class DefaultRoutingEngine implements RoutingEngine {
 
         this.rules = new ArrayList<>(rules);
 
+        // Validate rules before sorting.
+        for (RoutingRule rule : this.rules) {
+
+            if (rule == null
+                    || rule.getRuleId() == null
+                    || rule.getRuleId().isBlank()) {
+
+                throw new IllegalArgumentException(
+                        "Routing rules and rule IDs cannot be null or blank");
+            }
+        }
+
         // Lower priority numbers execute first.
+        // Equal priorities are resolved alphabetically by rule ID.
         this.rules.sort(
                 Comparator.comparingInt(RoutingRule::priority)
+                        .thenComparing(RoutingRule::getRuleId)
         );
 
         this.providers = new HashMap<>();
 
+        // Register providers and prevent duplicate provider IDs.
         for (PaymentProvider provider : providers) {
 
-            if (provider == null || provider.getProviderId() == null) {
+            if (provider == null
+                    || provider.getProviderId() == null
+                    || provider.getProviderId().isBlank()) {
 
                 throw new IllegalArgumentException(
-                        "Provider and provider ID cannot be null");
+                        "Provider and provider ID cannot be null or blank");
             }
 
             PaymentProvider previous = this.providers.put(
@@ -115,136 +133,82 @@ public class DefaultRoutingEngine implements RoutingEngine {
         List<String> appliedRules = new ArrayList<>();
         List<String> reasons = new ArrayList<>();
 
-        // STEP 2: Validate bank support first.
-        RoutingRule bankRule = rules.stream()
-                .filter(rule ->
-                        "BANK_SUPPORT".equals(rule.getRuleId()))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException(
-                        "Bank support rule is missing"));
-
-        appliedRules.add(bankRule.getRuleId());
-
-        if (!bankRule.matches(transaction)) {
-
-            return createDecision(
-                    null,
-                    "Bank " + transaction.getBank()
-                            + " is not supported by either payment provider.",
-                    appliedRules,
-                    false,
-                    riskLevel
-            );
-        }
-
-        reasons.add(
-                "Bank " + transaction.getBank() + " is supported."
-        );
-
-        // STEP 3: Evaluate primary routing rules.
+        // STEP 2: Execute every rule in configured priority order.
         for (RoutingRule rule : rules) {
 
-            if ("BANK_SUPPORT".equals(rule.getRuleId())
-                    || "FALLBACK".equals(rule.getRuleId())) {
+            boolean matched = rule.matches(transaction);
+
+            if (!matched) {
+
+                reasons.add(
+                        "Rule " + rule.getRuleId()
+                                + " did not match the transaction."
+                );
 
                 continue;
             }
 
-            if (rule.matches(transaction)) {
+            appliedRules.add(rule.getRuleId());
 
-                appliedRules.add(rule.getRuleId());
+            String providerId = rule.getProviderId(transaction);
 
-                String providerId = rule.getProviderId(transaction);
-
-                PaymentProvider provider = providers.get(providerId);
-
-                if (provider == null) {
-
-                    reasons.add(
-                            "No registered provider found for "
-                                    + providerId + "."
-                    );
-
-                    continue;
-                }
-
-                if (provider.isAvailable()) {
-
-                    reasons.add(
-                            "Rule " + rule.getRuleId()
-                                    + " selected " + providerId
-                                    + " based on the transaction policy."
-                    );
-
-                    return createDecision(
-                            provider,
-                            String.join(" ", reasons),
-                            appliedRules,
-                            false,
-                            riskLevel
-                    );
-                }
+            // Some rules validate conditions without selecting a provider.
+            if (providerId == null) {
 
                 reasons.add(
-                        providerId
-                                + " is unavailable. Primary routing failed."
+                        "Rule " + rule.getRuleId()
+                                + " matched but did not select a provider."
                 );
+
+                continue;
             }
-        }
 
-        // STEP 4: Attempt fallback.
-        RoutingRule fallbackRule = rules.stream()
-                .filter(rule ->
-                        "FALLBACK".equals(rule.getRuleId()))
-                .findFirst()
-                .orElse(null);
+            PaymentProvider provider = providers.get(providerId);
 
-        if (fallbackRule != null
-                && fallbackRule.matches(transaction)) {
-
-            appliedRules.add(fallbackRule.getRuleId());
-
-            String fallbackId =
-                    fallbackRule.getProviderId(transaction);
-
-            PaymentProvider fallbackProvider =
-                    providers.get(fallbackId);
-
-            if (fallbackProvider != null
-                    && fallbackProvider.isAvailable()) {
+            if (provider == null) {
 
                 reasons.add(
-                        "Fallback activated because no primary "
-                                + "provider qualified. "
-                                + fallbackId + " was selected."
+                        "Rule " + rule.getRuleId()
+                                + " selected " + providerId
+                                + ", but that provider is not registered."
                 );
 
-                return createDecision(
-                        fallbackProvider,
-                        String.join(" ", reasons),
-                        appliedRules,
-                        true,
-                        riskLevel
-                );
+                continue;
             }
+
+            if (!provider.isAvailable()) {
+
+                reasons.add(
+                        "Provider " + providerId
+                                + " selected by rule " + rule.getRuleId()
+                                + " is unavailable."
+                );
+
+                continue;
+            }
+
+            boolean fallbackUsed =
+                    "FALLBACK".equals(rule.getRuleId());
 
             reasons.add(
-                    "Fallback provider " + fallbackId
-                            + " is unavailable or not registered."
+                    "Rule " + rule.getRuleId()
+                            + " selected provider " + providerId
+                            + " according to its configured priority."
             );
 
             return createDecision(
-                    null,
+                    provider,
                     String.join(" ", reasons),
                     appliedRules,
-                    false,
+                    fallbackUsed,
                     riskLevel
             );
         }
 
-        // STEP 5: No provider could be selected.
+        // STEP 3: No rule selected an available provider.
         reasons.add(
-                "No eligible primary or fallback provider was found."
+                "No routing rule selected an available provider for bank "
+                        + transaction.getBank() + "."
         );
 
         return createDecision(
@@ -256,7 +220,7 @@ public class DefaultRoutingEngine implements RoutingEngine {
         );
     }
 
-    // STEP 6: Create the routing decision and log the outcome.
+    // STEP 4: Create the routing decision and log the outcome.
     private RouteDecision createDecision(
             PaymentProvider provider,
             String reason,

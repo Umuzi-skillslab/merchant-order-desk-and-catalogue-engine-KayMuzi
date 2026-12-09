@@ -16,7 +16,7 @@ demonstrate how payment methods and payment providers can be managed
 through separate responsibilities and reusable interfaces.
 
 For a deeper explanation of the system architecture, routing flow, risk
-policy, audit trail and design decisions, see [DESIGN.md](DESIGN.md).
+policy, audit trail and design decisions, see [design.md](design.md).
 
 ------------------------------------------------------------------------
 
@@ -598,11 +598,11 @@ mvn clean test
 Maven Surefire reports are generated under:
 
 ``` text
-target/surefire-reports/
+.gitignore/target/surefire-reports/
 ```
 
-**Latest verified result (4 December 2026):** `mvn clean test` completed
-successfully with 56 tests, 0 failures, 0 errors and 0 skipped tests.
+**Latest verified result (12 December 2026):** `mvn clean test` completed
+successfully with 58 tests, 0 failures, 0 errors and 0 skipped tests.
 `mvn clean package` also completed successfully and generated the
 project JAR. Run the commands again after making changes to verify the
 current state of the project.
@@ -615,70 +615,107 @@ The project follows a standard Maven directory structure. The main
 source packages are organised by responsibility:
 
 ``` text
-src/
-├── main/
-│   └── java/
-│       ├── app/
-│       │   └── Paynest.java
-│       ├── config/
-│       │   └── RoutingConfig.java
-│       ├── domain/
-│       │   ├── Customer.java
-│       │   ├── Order.java
-│       │   ├── OrderItem.java
-│       │   ├── Product.java
-│       │   └── Transaction.java
-│       ├── execution/
-│       │   ├── PaymentExecutionResult.java
-│       │   └── PaymentExecutionService.java
-│       ├── helpers/
-│       │   └── ReceiptFormatter.java
-│       ├── payment/
-│       │   ├── PaymentMethod.java
-│       │   ├── PaymentProcessor.java
-│       │   ├── CardPayment.java
-│       │   ├── EftPayment.java
-│       │   ├── WalletPayment.java
-│       │   ├── PayFlexPayment.java
-│       │   └── PayJustNowPayment.java
-│       ├── providers/
-│       │   ├── PaymentProvider.java
-│       │   ├── BasePaymentProvider.java
-│       │   ├── ProviderA.java
-│       │   └── ProviderB.java
-│       ├── risk/
-│       │   ├── RiskEvaluator.java
-│       │   ├── RiskLevel.java
-│       │   └── BasicRiskEvaluator.java
-│       ├── routing/
-│       │   ├── RoutingEngine.java
-│       │   ├── DefaultRoutingEngine.java
-│       │   ├── RouteDecision.java
-│       │   └── DecisionLogger.java
-│       ├── rules/
-│       │   ├── RoutingRule.java
-│       │   ├── AbstractRoutingRule.java
-│       │   ├── BankSupportRule.java
-│       │   ├── AmountRoutingRule.java
-│       │   └── FallbackRule.java
-│       └── service/
-│           └── OrderService.java
-└── test/
-    └── java/
-        ├── domain/
-        ├── execution/
-        ├── payment/
-        ├── providers/
-        ├── risk/
-        ├── routing/
-        │   └── RoutingTestFixtures.java
-        └── rules/
+|   .gitignore
+|   design.md
+|   pom.xml
+|   README.md
+|   
+---src
+|   ---main
+|   |   ---java
+|   |       ---app
+|   |       |       Paynest.java
+|   |       |       
+|   |       ---config
+|   |       |       RoutingConfig.java
+|   |       |       
+|   |       ---domain
+|   |       |       Customer.java
+|   |       |       Order.java
+|   |       |       OrderItem.java
+|   |       |       Product.java
+|   |       |       Transaction.java
+|   |       |       
+|   |       +---execution
+|   |       |       PaymentExecutionResult.java
+|   |       |       PaymentExecutionService.java
+|   |       |       
+|   |       +---helpers
+|   |       |       ReceiptFormatter.java
+|   |       |       
+|   |       +---payment
+|   |       |       CardPayment.java
+|   |       |       EftPayment.java
+|   |       |       PayFlexPayment.java
+|   |       |       PayJustNowPayment.java
+|   |       |       PaymentMethod.java
+|   |       |       PaymentProcessor.java
+|   |       |       WalletPayment.java
+|   |       |       
+|   |       ---providers
+|   |       |       BasePaymentProvider.java
+|   |       |       PaymentProvider.java
+|   |       |       ProviderA.java
+|   |       |       ProviderB.java
+|   |       |       
+|   |       ---risk
+|   |       |       BasicRiskEvaluator.java
+|   |       |       RiskEvaluator.java
+|   |       |       RiskLevel.java
+|   |       |       
+|   |       ---routing
+|   |       |       DecisionLogger.java
+|   |       |       DefaultRoutingEngine.java
+|   |       |       RouteDecision.java
+|   |       |       RoutingEngine.java
+|   |       |       
+|   |       ---rules
+|   |       |       AbstractRoutingRule.java
+|   |       |       AmountRoutingRule.java
+|   |       |       BankSupportRule.java
+|   |       |       FallbackRule.java
+|   |       |       RoutingRule.java
+|   |       |       
+|   |       \---service
+|   |               OrderService.java
+|   |               
+|   \---test
+|       \---java
+|           ---domain
+|           |       OrderItemTest.java
+|           |       OrderItemValidationTest.java
+|           |       OrderTest.java
+|           |       
+|           ---execution
+|           |       PaymentExecutionServiceTest.java
+|           |       
+|           ---payment
+|           |       AdditionalPaymentMethodsTest.java
+|           |       CheckoutAmountTest.java
+|           |       OrderCheckoutTest.java
+|           |       PaymentMethodTest.java
+|           |       WalletPaymentTest.java
+|           |       
+|           ---providers
+|           |       ProviderProcessingTest.java
+|           |       
+|           ---risk
+|           |       BasicRiskEvaluatorTest.java
+|           |       
+|           ---routing
+|           |       DefaultRoutingEngineTest.java
+|           |       RoutingTestFixtures.java
+|           |       
+|           ---rules
+|                   AmountRoutingRuleTest.java
+|                   BankSupportRuleTest.java
+|                   FallbackRuleTest.java
+|                   
+
 ```
 
 The test directory contains the JUnit test classes corresponding to the
-application components. `RoutingTestFixtures` is test support code and
-is therefore located under `src/test/java`, not in the production source
-tree.
+application components. 
 
 ------------------------------------------------------------------------
 
@@ -702,7 +739,7 @@ The `pom.xml` file defines:
 
 ## Further Design Documentation
 
-See [DESIGN.md](DESIGN.md) for the detailed technical design, including:
+See [design.md](design.md) for the detailed technical design, including:
 
 -   Component responsibilities and interactions.
 -   Routing rule priorities and provider selection.

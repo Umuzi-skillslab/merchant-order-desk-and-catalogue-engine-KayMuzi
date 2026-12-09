@@ -1,4 +1,4 @@
-# PayNest -- Technical Design Document
+# PayNest --- Technical Design Document
 
 ## 1. Purpose and Scope
 
@@ -34,8 +34,11 @@ The implementation aims to:
 -   Separate routing decisions from provider execution.
 -   Make routing and risk policy values configurable rather than
     embedding them in evaluation logic.
--   Evaluate routing rules in a predictable priority order.
--   Provide a fallback path when a preferred provider is unavailable.
+-   Evaluate routing rules in a predictable, configurable priority
+    order.
+-   Define deterministic behaviour when rules have equal priorities.
+-   Provide a fallback path when a preferred provider is unavailable,
+    according to the fallback rule's configured priority.
 -   Explain routing outcomes through decision reasons and audit traces.
 -   Verify expected behaviour with automated JUnit tests.
 
@@ -44,42 +47,42 @@ The implementation aims to:
 The application is organised into packages according to responsibility.
 
   -----------------------------------------------------------------------
-Package                             Responsibility
+  Package                             Responsibility
   ----------------------------------- -----------------------------------
-`app`                               Application entry point and
-demonstration setup
+  `app`                               Application entry point and
+                                      demonstration setup
 
-`domain`                            Core business objects, including
-products, customers, orders, order
-items and routing transactions
+  `domain`                            Core business objects, including
+                                      products, customers, orders, order
+                                      items and routing transactions
 
-`service`                           Order-related application services
+  `service`                           Order-related application services
 
-`payment`                           Checkout payment contract,
-processor and payment method
-implementations
+  `payment`                           Checkout payment contract,
+                                      processor and payment method
+                                      implementations
 
-`helpers`                           Supporting presentation utilities
-such as receipt formatting
+  `helpers`                           Supporting presentation utilities
+                                      such as receipt formatting
 
-`config`                            Shared routing and risk-policy
-configuration
+  `config`                            Shared routing and risk-policy
+                                      configuration
 
-`rules`                             Individual routing rules and their
-common contracts
+  `rules`                             Individual routing rules and their
+                                      common contracts
 
-`routing`                           Routing engine, route decisions and
-decision logging
+  `routing`                           Routing engine, route decisions and
+                                      decision logging
 
-`risk`                              Risk evaluation contract, risk
-levels and evaluator implementation
+  `risk`                              Risk evaluation contract, risk
+                                      levels and evaluator implementation
 
-`providers`                         Payment provider contract and
-provider implementations
+  `providers`                         Payment provider contract and
+                                      provider implementations
 
-`execution`                         Execution of a transaction through
-the selected provider and execution
-result
+  `execution`                         Execution of a transaction through
+                                      the selected provider and execution
+                                      result
   -----------------------------------------------------------------------
 
 ### 3.1 Merchant Checkout Flow
@@ -110,14 +113,16 @@ The routing demonstration follows a separate sequence:
 2.  Provider instances and routing rules are created.
 3.  `DefaultRoutingEngine` receives the rules, providers and shared
     configuration.
-4.  The engine evaluates transaction risk and evaluates routing rules in
-    priority order.
-5.  The engine returns a `RouteDecision` describing the selected
+4.  The engine evaluates transaction risk and sorts all supplied routing
+    rules by configured priority.
+5.  Rules are evaluated in that sorted order. The engine does not assign
+    a special execution position based on a rule's type or ID.
+6.  The engine returns a `RouteDecision` describing the selected
     provider or why no provider was selected.
-6.  `DecisionLogger` records the decision trace.
-7.  `PaymentExecutionService` attempts to execute the transaction
+7.  `DecisionLogger` records the decision trace.
+8.  `PaymentExecutionService` attempts to execute the transaction
     through the selected provider.
-8.  The execution result reports whether provider processing succeeded.
+9.  The execution result reports whether provider processing succeeded.
 
 A routing decision and a successful payment execution are different
 outcomes. The provider can be selected successfully while its processing
@@ -172,7 +177,7 @@ To add another simulated payment method:
 5.  Add unit tests for successful and unsuccessful processing.
 
 The shared checkout flow does not need a new branch for every payment
-type.
+method.
 
 ## 5. Configurable Payment Routing
 
@@ -211,56 +216,94 @@ consistent policy.
 
 ### 5.2 Configured Provider Policy
 
-Setting                                       Configured value
+  Setting                                       Configured value
   --------------------------------------------- ------------------
-Provider A identifier                         `PROVIDER_A`
-Provider A supported banks                    FNB, CAPITEC
-Provider B identifier                         `PROVIDER_B`
-Provider B supported banks                    ABSA, CAPITEC
-Provider A maximum preferred-routing amount   R5,000.00
-Preferred provider at or below R5,000.00      `PROVIDER_A`
-Preferred provider above R5,000.00            `PROVIDER_B`
-Fallback provider                             `PROVIDER_A`
+  Provider A identifier                         `PROVIDER_A`
+  Provider A supported banks                    FNB, CAPITEC
+  Provider B identifier                         `PROVIDER_B`
+  Provider B supported banks                    ABSA, CAPITEC
+  Provider A maximum preferred-routing amount   R5,000.00
+  Preferred provider at or below R5,000.00      `PROVIDER_A`
+  Preferred provider above R5,000.00            `PROVIDER_B`
+  Fallback provider                             `PROVIDER_A`
 
 The amount threshold determines the preferred provider; it does not
-override provider eligibility. The bank-support rule first ensures that
-the transaction's bank is supported by at least one configured provider.
+override provider eligibility. The bank-support rule checks whether at
+least one configured provider supports the transaction's bank. The
+amount-routing rule then selects the preferred eligible provider. If the
+preferred provider cannot be used, the rule can select the alternative
+provider when that provider supports the bank.
 
-### 5.3 Rule Priorities
+### 5.3 Rule Priorities and Deterministic Ordering
 
-The routing engine sorts routing rules by their configured priority
-before evaluation. The demonstration uses the following order:
+`DefaultRoutingEngine` uses the priorities supplied when routing rules
+are constructed. It sorts the complete rule list before evaluating a
+transaction.
+
+The ordering policy is:
+
+1.  **Ascending numeric priority:** a lower priority number is evaluated
+    before a higher priority number.
+2.  **Alphabetical rule ID tie-breaker:** if two rules have the same
+    priority, the rule with the alphabetically earlier `getRuleId()`
+    value is evaluated first.
+3.  **No rule-type exceptions:** `BANK_SUPPORT`, `AMOUNT_ROUTING`,
+    `FALLBACK` and any future rule are sorted by the same comparator.
+    The engine does not extract a particular rule and force it to run
+    first or last.
+4.  **First usable selection wins:** rules are evaluated in sorted
+    order. A rule that does not match, does not select a provider,
+    selects an unregistered provider, or selects an unavailable provider
+    does not end evaluation. The engine continues to the next rule. The
+    first matching rule that selects a registered and available provider
+    produces the routing decision.
+
+The alphabetical tie-breaker makes ordering deterministic even if rules
+are supplied in a different registration order. It also makes the result
+easier to reproduce during testing and review.
+
+The current application demonstration configures the rules as follows:
 
   ------------------------------------------------------------------------
-                      Priority Rule                  Responsibility
-  ---------------------------- --------------------- ---------------------
-                             1 `BankSupportRule`     Rejects a transaction
-                                                     if neither provider
-                                                     supports its bank
+  Rule                           Configured priority Responsibility
+  --------------------- ---------------------------- ---------------------
+  `BankSupportRule`                                1 Matches when at least
+  (`BANK_SUPPORT`)                                   one configured
+                                                     provider supports the
+                                                     transaction's bank.
+                                                     It does not itself
+                                                     select a provider.
 
-                             2 `AmountRoutingRule`   Selects the preferred
-                                                     eligible provider
+  `AmountRoutingRule`                              2 Selects the preferred
+  (`AMOUNT_ROUTING`)                                 eligible provider
                                                      based on the amount
-                                                     threshold
+                                                     threshold, or an
+                                                     eligible alternative
+                                                     if necessary.
 
-                            99 `FallbackRule`        Selects the
-                                                     configured fallback
+  `FallbackRule`                                  99 Selects the
+  (`FALLBACK`)                                       configured fallback
                                                      provider when the
-                                                     preferred provider
-                                                     cannot be used and
-                                                     the transaction
-                                                     remains eligible
+                                                     rule matches and
+                                                     earlier rules have
+                                                     not produced an
+                                                     available provider.
   ------------------------------------------------------------------------
 
-Lower numeric priority values are evaluated first. The fallback rule has
-a high numeric priority so it is considered after the primary checks.
+These values describe the current demonstration configuration, not
+hardcoded execution stages. The fallback rule is considered later in
+this particular setup because its configured priority is `99`. If its
+priority were changed to a lower number, it would be evaluated earlier.
+This is an intentional consequence of making configured priorities
+control execution.
 
-The unsupported-bank scenario does not use fallback: fallback is not
-intended to route a bank that neither provider supports.
+The priorities of rules with different IDs are compared numerically
+first. When two rules share a priority, their IDs determine their order
+alphabetically.
 
 ### 5.4 Routing Decision Sequence
 
-The conceptual decision sequence is:
+The routing sequence is priority-driven:
 
 ``` text
 Transaction received
@@ -269,37 +312,48 @@ Transaction received
 Evaluate transaction risk
         |
         v
-BankSupportRule
-        |
-        +---- No configured provider supports bank
-        |               |
-        |               v
-        |       No provider selected
+Sort all rules by:
+1. ascending priority
+2. alphabetical rule ID for equal priorities
         |
         v
-AmountRoutingRule
+Evaluate next rule in sorted order
         |
-        +---- Preferred provider eligible
-        |               |
-        |               v
-        |       Select preferred provider
+        +---- Rule does not match
+        |          |
+        |          v
+        |     Continue to next rule
         |
-        +---- Preferred provider unavailable
-                        |
-                        v
-                 FallbackRule
-                        |
-              +---------+---------+
-              |                   |
-        Fallback eligible    No fallback eligible
-              |                   |
-              v                   v
-       Select fallback       No provider selected
+        +---- Rule matches but selects no provider
+        |          |
+        |          v
+        |     Continue to next rule
+        |
+        +---- Selected provider is missing or unavailable
+        |          |
+        |          v
+        |     Continue to next rule
+        |
+        +---- Selected provider is registered and available
+                   |
+                   v
+             Return RouteDecision
+        |
+        v
+No usable provider selected by any rule
+        |
+        v
+Return decision with no selected provider
 ```
 
-The actual engine implementation and its rule result handling remain
-authoritative; this diagram describes the demonstrated routing policy at
-a conceptual level.
+The actual configured priorities determine which rule is evaluated at
+each point. The diagram describes the engine's general algorithm rather
+than imposing a fixed order based on rule type.
+
+The unsupported-bank scenario does not use fallback because the
+configured rules do not match a bank that neither provider supports. The
+fallback rule must also confirm that its configured fallback provider
+supports the transaction's bank.
 
 ## 6. Risk Assessment Policy
 
@@ -318,11 +372,11 @@ rather than a customer-specific fraud model.
 
 The amount score is based on the current transaction amount:
 
-Transaction amount                             Score
+  Transaction amount                             Score
   -------------------------------------------- -------
-R5,000.00 or below                                 0
-Above R5,000.00 and at or below R15,000.00         1
-Above R15,000.00                                   2
+  R5,000.00 or below                                 0
+  Above R5,000.00 and at or below R15,000.00         1
+  Above R15,000.00                                   2
 
 The high threshold is checked before the medium threshold so that a
 high-value transaction receives the higher amount score.
@@ -340,16 +394,16 @@ The evaluator counts historical transactions that:
 The current transaction is then added to the historical count.
 
   -----------------------------------------------------------------------
-Same-bank transactions in the                                     Score
-configured window, including   
-current
+  Same-bank transactions in the                                     Score
+  configured window, including   
+  current                        
   ------------------------------ ----------------------------------------
-1--2                                                                  0
+  1--2                                                                  0
 
-3--4                                                                  2
+  3--4                                                                  2
 
-5 or more                                                             3
------------------------------------------------------------------------
+  5 or more                                                             3
+  -----------------------------------------------------------------------
 
 The high-frequency threshold is checked before the medium-frequency
 threshold.
@@ -364,39 +418,39 @@ combinedRiskScore = amountRiskScore + frequencyRiskScore
 
 The configured classification thresholds are:
 
-Combined score   Risk level
+  Combined score   Risk level
   ---------------- ------------
-0--1             LOW
-2--3             MEDIUM
-4 or higher      HIGH
+  0--1             LOW
+  2--3             MEDIUM
+  4 or higher      HIGH
 
 The high-risk threshold is evaluated before the medium-risk threshold.
 
 ### 6.5 Worked Examples
 
   -------------------------------------------------------------------------------
-Example           Amount score Frequency score           Total Classification
+  Example           Amount score Frequency score           Total Classification
   -------------- --------------- --------------- --------------- ----------------
-R2,000, no                   0               0               0 LOW
-recent history
+  R2,000, no                   0               0               0 LOW
+  recent history                                                 
 
-R8,000, no                   1               0               1 LOW
-recent history
+  R8,000, no                   1               0               1 LOW
+  recent history                                                 
 
-R20,000, no                  2               0               2 MEDIUM
-recent history
+  R20,000, no                  2               0               2 MEDIUM
+  recent history                                                 
 
-R1,000, three                0               2               2 MEDIUM
-same-bank                                                      
-transactions                                                   
-including                                                      
-current
+  R1,000, three                0               2               2 MEDIUM
+  same-bank                                                      
+  transactions                                                   
+  including                                                      
+  current                                                        
 
-R20,000, five                2               3               5 HIGH
-same-bank                                                      
-transactions                                                   
-including                                                      
-current
+  R20,000, five                2               3               5 HIGH
+  same-bank                                                      
+  transactions                                                   
+  including                                                      
+  current                                                        
   -------------------------------------------------------------------------------
 
 ### 6.6 Risk Handling
@@ -421,12 +475,22 @@ The routing decision trace includes:
 -   The selected provider, or `NONE` if no provider qualifies.
 -   The risk classification.
 -   A human-readable reason describing the decision.
--   The routing rules applied.
--   A boolean indication of whether fallback was used.
+-   The routing rules that matched and contributed to the decision, as
+    represented by `appliedRules`.
+-   A boolean indication of whether the selected provider came from the
+    `FALLBACK` rule.
 
 `DecisionLogger` prints the routing audit information to the console.
 This helps a developer or reviewer understand why a provider was
 selected and whether fallback was required.
+
+The current `appliedRules` list is not a complete record of every rule
+evaluation: it records matched rules, not rules that returned `false`.
+The decision reason can describe unmatched rules and provider
+availability outcomes, but the current decision model does not expose a
+separate structured evaluation entry for every rule. This is a known
+auditability limitation and should not be interpreted as a full event
+history.
 
 ### 7.2 Example: Primary Provider Selection
 
@@ -444,23 +508,29 @@ The trace reports:
 ### 7.3 Example: Fallback Selection
 
 A CAPITEC transaction of R7,000.00 prefers Provider B because it exceeds
-R5,000.00. If Provider B is unavailable, the fallback rule can select
-Provider A, which also supports CAPITEC.
+R5,000.00. If Provider B is unavailable, the amount-routing rule cannot
+complete the selection with that provider. The engine continues
+evaluating rules in priority order. With the demonstration priorities,
+`FALLBACK` is evaluated later and can select Provider A, which also
+supports CAPITEC.
 
-The trace explains that Provider B was unavailable, primary routing
-failed and fallback selected Provider A. The applied rules include
-`FALLBACK`, and the fallback indicator is `true`.
+The trace explains that Provider B was unavailable and that fallback
+selected Provider A. The applied rules include `FALLBACK`, and the
+fallback indicator is `true`.
 
 ### 7.4 Example: Unsupported Bank
 
 For a transaction from `STANDARD_BANK`, neither configured provider
-supports the bank. The bank-support rule prevents provider selection.
+supports the bank. The bank-support, amount-routing and fallback rules
+do not produce a usable provider selection.
 
 The decision reports:
 
 -   Selected provider: `NONE`.
--   Applied rules: `BANK_SUPPORT`.
+-   No fallback provider selected.
 -   Fallback used: `false`.
+-   The reason identifies `STANDARD_BANK` as having no eligible
+    provider.
 
 This is intentional: fallback does not bypass the bank-support policy.
 
@@ -472,6 +542,12 @@ store. A production system would normally require structured,
 timestamped and durable audit events, correlation identifiers,
 controlled access, retention rules and protection against sensitive data
 being written to logs.
+
+A future improvement would be a structured rule-evaluation trace
+containing the rule ID, configured priority, whether the rule matched,
+the provider considered and the reason evaluation continued or stopped.
+That would distinguish all evaluated rules from the subset of matched
+rules.
 
 ## 8. Separation of Routing and Execution
 
@@ -520,16 +596,25 @@ and easier to vary in tests or future environments.
 **Trade-off:** The configuration constructor has more parameters and
 must validate that the supplied values form a sensible policy.
 
-### 9.3 Rule-Based Routing
+### 9.3 Rule-Based Routing and Priority Policy
 
 **Decision:** Represent bank support, amount-based provider selection
-and fallback as separate routing rules evaluated by priority.
+and fallback as separate routing rules. The engine sorts all rules by
+ascending configured priority and uses alphabetical rule ID as the
+deterministic tie-breaker for equal priorities.
 
-**Benefit:** Each rule has a focused responsibility, and the sequence is
-explicit.
+**Benefit:** Each rule has a focused responsibility. The engine does not
+need hardcoded knowledge of rule types, and a new rule can be introduced
+by implementing the routing-rule contract and assigning its priority.
+Equal-priority behaviour is deterministic and independent of
+registration order.
 
-**Trade-off:** Rule priority and rule result handling must be maintained
-carefully as more rules are added.
+**Trade-off:** Priority values are part of the routing policy and must
+be chosen carefully. Changing a priority can change which rule gets the
+first opportunity to select a provider. Tests and the design document
+must be updated when the configured policy changes. The current engine
+returns after the first rule that produces a registered and available
+provider, so rule ordering can materially affect the decision.
 
 ### 9.4 Risk Scoring
 
@@ -584,6 +669,8 @@ The tests cover the main areas of behaviour:
 -   Bank support, amount routing and fallback rules.
 -   Risk amount scoring and frequency scoring.
 -   Routing-engine decisions and risk classifications.
+-   Configured rule-priority ordering and deterministic tie-breaking,
+    once the dedicated ordering tests have been added and verified.
 
 The following commands are used from the project root:
 
@@ -597,13 +684,17 @@ To run the tests and package the application:
 mvn clean package
 ```
 
-**Verified on 4 December 2026:** `mvn clean test` completed with 56
-tests, 0 failures, 0 errors and 0 skipped tests. `mvn clean package`
-also completed successfully and created
-`target/merchant-order-desk-1.0-SNAPSHOT.jar`.
+**Verified on 9 December 2026:** `mvn clean test` completed with 56
+tests, 0 failures, 0 errors and 0 skipped tests, and reported
+`BUILD SUCCESS`. This run verified the priority-sorted engine against
+the existing test suite. The dedicated priority-change and
+equal-priority tests are a subsequent verification step and must be run
+before claiming those specific behaviours have been tested.
 
-These results describe the tested project state on that date. The
-commands should be rerun after subsequent code changes.
+The commands should be rerun after subsequent code changes. Maven
+Surefire reports are generated under `target/surefire-reports`; the
+`target` directory is a generated build directory and does not need to
+be committed to source control.
 
 ## 11. Limitations and Future Improvements
 
@@ -617,21 +708,25 @@ were extended:
     in-memory history with a repository or datastore.
 3.  **Persistent audit events:** Store structured decision and execution
     events with timestamps and correlation IDs.
-4.  **More risk indicators:** Consider velocity across multiple windows,
+4.  **Complete rule-evaluation trace:** Record each evaluated rule's ID,
+    priority, match result, provider selection and evaluation outcome,
+    rather than relying only on the matched-rule list and a
+    human-readable reason.
+5.  **More risk indicators:** Consider velocity across multiple windows,
     repeated declines, transaction geography, merchant risk and device
     signals.
-5.  **Risk-based actions:** Add explicit configurable actions for
+6.  **Risk-based actions:** Add explicit configurable actions for
     high-risk transactions, such as review or additional verification,
     if required by the business policy.
-6.  **Provider health and resilience:** Model provider availability,
+7.  **Provider health and resilience:** Model provider availability,
     timeouts, retries and circuit breakers. Any retry design should
     account for idempotency to avoid duplicate payment attempts.
-7.  **Consistent monetary types:** Use `BigDecimal` throughout the order
+8.  **Consistent monetary types:** Use `BigDecimal` throughout the order
     and payment model, with an explicit currency and rounding strategy.
-8.  **Externalised configuration:** Load environment-specific policy
+9.  **Externalised configuration:** Load environment-specific policy
     from validated configuration rather than hardcoding demonstration
     values in application setup.
-9.  **Real gateway integration:** If ever required, implement provider
+10. **Real gateway integration:** If ever required, implement provider
     adapters with secure credentials, authenticated requests, safe error
     handling and reconciliation. This is outside the scope of the
     current coursework demonstration.
@@ -647,6 +742,11 @@ through one flow. The routing design separates provider selection, risk
 assessment, decision logging and payment execution. Centralising routing
 and risk settings in `RoutingConfig` makes the policy easier to
 understand and adjust without rewriting the evaluator.
+
+The routing engine now evaluates all routing rules using configured
+ascending priorities, with alphabetical rule ID as the tie-breaker for
+equal priorities. This makes rule ordering explicit, deterministic and
+extensible without special-casing individual rule types in the engine.
 
 The implementation demonstrates separation of responsibilities,
 abstraction, polymorphism, configurable rule-based decisions, fallback

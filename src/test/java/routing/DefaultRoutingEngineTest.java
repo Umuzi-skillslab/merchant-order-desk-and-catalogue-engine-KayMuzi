@@ -265,4 +265,123 @@ class DefaultRoutingEngineTest {
         assertTrue(decision.getAppliedRules().contains("AMOUNT_ROUTING"));
     }
 
+    // NEW TEST 1:
+    // Changing rule priorities must change the selected provider.
+    @Test
+    void changingRulePrioritiesChangesSelectedProvider() {
+
+        Transaction transaction = new Transaction(
+                new BigDecimal("3000.00"),
+                "CAPITEC",
+                Instant.now()
+        );
+
+        List<PaymentProvider> providers = List.of(
+                providerA,
+                providerB
+        );
+
+        // First engine: FIRST_RULE has the higher priority.
+        DefaultRoutingEngine firstEngine = new DefaultRoutingEngine(
+                List.of(
+                        createProviderRule("FIRST_RULE", 1, "PROVIDER_A"),
+                        createProviderRule("SECOND_RULE", 2, "PROVIDER_B")
+                ),
+                providers,
+                config
+        );
+
+        RouteDecision firstDecision = firstEngine.route(transaction);
+
+        assertEquals(
+                "PROVIDER_A",
+                firstDecision.getSelectedProvider().getProviderId()
+        );
+
+        // Second engine: SECOND_RULE now has the higher priority.
+        DefaultRoutingEngine secondEngine = new DefaultRoutingEngine(
+                List.of(
+                        createProviderRule("FIRST_RULE", 2, "PROVIDER_A"),
+                        createProviderRule("SECOND_RULE", 1, "PROVIDER_B")
+                ),
+                providers,
+                config
+        );
+
+        RouteDecision secondDecision = secondEngine.route(transaction);
+
+        assertEquals(
+                "PROVIDER_B",
+                secondDecision.getSelectedProvider().getProviderId()
+        );
+    }
+
+    // NEW TEST 2:
+    // Equal priorities must be resolved alphabetically by rule ID.
+    @Test
+    void equalPrioritiesAreResolvedAlphabeticallyByRuleId() {
+
+        Transaction transaction = new Transaction(
+                new BigDecimal("3000.00"),
+                "CAPITEC",
+                Instant.now()
+        );
+
+        // Deliberately register BETA before ALPHA.
+        // ALPHA must still execute first because its ID is alphabetically earlier.
+        List<RoutingRule> rules = List.of(
+                createProviderRule("BETA_RULE", 1, "PROVIDER_B"),
+                createProviderRule("ALPHA_RULE", 1, null)
+        );
+
+        DefaultRoutingEngine testEngine = new DefaultRoutingEngine(
+                rules,
+                List.of(providerA, providerB),
+                config
+        );
+
+        RouteDecision decision = testEngine.route(transaction);
+
+        assertNotNull(decision.getSelectedProvider());
+
+        assertEquals(
+                "PROVIDER_B",
+                decision.getSelectedProvider().getProviderId()
+        );
+
+        assertEquals(
+                List.of("ALPHA_RULE", "BETA_RULE"),
+                decision.getAppliedRules()
+        );
+    }
+
+    // Helper method for creating simple routing rules in ordering tests.
+    private RoutingRule createProviderRule(
+            String ruleId,
+            int priority,
+            String providerId) {
+
+        return new RoutingRule() {
+
+            @Override
+            public boolean matches(Transaction transaction) {
+                return true;
+            }
+
+            @Override
+            public int priority() {
+                return priority;
+            }
+
+            @Override
+            public String getRuleId() {
+                return ruleId;
+            }
+
+            @Override
+            public String getProviderId(Transaction transaction) {
+                return providerId;
+            }
+        };
+    }
 }
