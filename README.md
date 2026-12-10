@@ -113,11 +113,11 @@ Primary provider for amounts at or below R5,000.00   PROVIDER_A
 Primary provider for amounts above R5,000.00         PROVIDER_B
 Configured fallback provider                         PROVIDER_A
 
-The bank-support rule is evaluated before amount-based provider
-selection. The fallback rule is considered only when the transaction
-passes the bank-support check but the preferred provider cannot be used.
-A bank unsupported by both providers is rejected rather than sent to
-fallback.
+The routing engine evaluates all rules according to their configured priorities, using ascending numeric order (lower numbers are evaluated first). When two or more rules share the same priority, alphabetical rule ID determines the evaluation order.
+
+In the demonstration configuration, the bank-support rule has priority 1, the amount-routing rule has priority 2, and the fallback rule has priority 3. Therefore, bank support is checked before amount-based provider selection, while fallback is evaluated later according to its configured priority.
+
+The fallback rule only selects a provider when the transaction is eligible and the preferred provider cannot be used. A bank unsupported by both providers is rejected rather than sent to fallback.
 
 ### Demonstrated Routing Scenarios
 
@@ -598,10 +598,10 @@ mvn clean test
 Maven Surefire reports are generated under:
 
 ``` text
-.gitignore/target/surefire-reports/
+target/surefire-reports/
 ```
 
-**Latest verified result (12 December 2026):** `mvn clean test` completed
+**Latest verified result (10 December 2026):** `mvn clean test` completed
 successfully with 58 tests, 0 failures, 0 errors and 0 skipped tests.
 `mvn clean package` also completed successfully and generated the
 project JAR. Run the commands again after making changes to verify the
